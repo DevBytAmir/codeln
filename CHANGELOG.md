@@ -11,5 +11,6 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 - MIT license and Git ignore rules.
 - `codeln [PATH]` counts the total, blank, comment and code lines of every file in a directory tree.
+- A per-language breakdown in the output.
 
 [Unreleased]: https://github.com/DevBytAmir/codeln/commits/main

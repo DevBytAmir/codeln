@@ -3,6 +3,7 @@
 mod cli;
 mod config;
 mod counter;
+mod languages;
 mod output;
 
 use anyhow::Result;

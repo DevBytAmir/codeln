@@ -1,11 +1,13 @@
-//! Walks the target directory and produces line statistics.
+//! Walks the target directory and produces line/language statistics.
 
+use crate::languages::get_language_name;
 use anyhow::Result;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::Path;
 use walkdir::WalkDir;
 
-/// Aggregate line counts for one run.
+/// Aggregate line counts and per-language breakdowns for one run.
 #[derive(Debug, Default)]
 pub struct CountResults {
     pub total_files: usize,
@@ -13,6 +15,7 @@ pub struct CountResults {
     pub blank_lines: usize,
     pub comment_lines: usize,
     pub code_lines: usize,
+    pub language_stats: BTreeMap<String, LanguageStats>,
 }
 
 /// Line counts for a single file.
@@ -23,6 +26,16 @@ pub struct FileCount {
     pub comments: usize,
     pub code: usize,
 }
+
+/// Aggregate stats for one detected language, as a share of total code lines.
+#[derive(Debug, Clone)]
+pub struct LanguageStats {
+    pub files: usize,
+    pub code_lines: usize,
+    /// This language's share of `CountResults::code_lines`, 0-100.
+    pub percentage: f64,
+}
+
 /// Walks `root` and counts lines in every file.
 /// Unreadable or non-UTF-8 files are skipped, not fatal.
 // Currently infallible (all fs errors are caught and skipped), but kept as
@@ -31,6 +44,7 @@ pub struct FileCount {
 #[allow(clippy::unnecessary_wraps)]
 pub fn count_lines(root: &Path) -> Result<CountResults> {
     let mut results = CountResults::default();
+    let mut language_files: HashMap<String, Vec<usize>> = HashMap::new();
 
     let walker = WalkDir::new(root);
 
@@ -56,7 +70,38 @@ pub fn count_lines(root: &Path) -> Result<CountResults> {
             results.blank_lines += counts.blank;
             results.comment_lines += counts.comments;
             results.code_lines += counts.code;
+
+            let lang = match path.extension().and_then(|e| e.to_str()) {
+                Some(ext) => get_language_name(ext),
+                None => "Other",
+            };
+            language_files
+                .entry(lang.to_string())
+                .or_default()
+                .push(counts.code);
         }
+    }
+
+    for (lang, files) in language_files {
+        let file_count = files.len();
+        let code_lines: usize = files.iter().sum();
+        // Line counts are nowhere near f64's 2^52 exact-integer limit, so
+        // the precision loss clippy warns about here is not a real concern.
+        #[allow(clippy::cast_precision_loss)]
+        let percentage = if results.code_lines > 0 {
+            (code_lines as f64 / results.code_lines as f64) * 100.0
+        } else {
+            0.0
+        };
+
+        results.language_stats.insert(
+            lang,
+            LanguageStats {
+                files: file_count,
+                code_lines,
+                percentage,
+            },
+        );
     }
 
     Ok(results)
@@ -158,13 +203,20 @@ mod tests {
     }
 
     #[test]
-    fn extensionless_files_count_toward_totals() {
+    fn extensionless_files_land_in_other_bucket_and_count_toward_totals() {
         let results = in_temp_dir("other_bucket", |dir| {
             fs::write(dir.join("a.rs"), "fn main() {}\n").unwrap();
             fs::write(dir.join("Makefile"), "all:\n\techo hi\n").unwrap();
         });
 
         assert_eq!(results.total_files, 2);
+        assert!(results.language_stats.contains_key("Other"));
+        assert!(results.language_stats.contains_key("Rust"));
+
+        // Percentages must account for every counted line, including
+        // extensionless files, so they sum to ~100%.
+        let total_pct: f64 = results.language_stats.values().map(|s| s.percentage).sum();
+        assert!((total_pct - 100.0).abs() < 0.01, "got {total_pct}");
     }
     #[test]
     fn analyzing_a_single_file_path() {

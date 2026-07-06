@@ -4,7 +4,7 @@ use crate::counter::CountResults;
 use anyhow::{Ok, Result};
 use colored::Colorize;
 
-/// Human-readable, colorized report: summary totals.
+/// Human-readable, colorized report: language breakdown and summary totals.
 pub fn print_text(results: &CountResults) -> Result<()> {
     println!(
         "\n{}",
@@ -20,6 +20,32 @@ pub fn print_text(results: &CountResults) -> Result<()> {
         "{}",
         "╚════════════════════════════════════════════════╝".cyan()
     );
+
+    if !results.language_stats.is_empty() {
+        println!("\n{}", "Language Breakdown:".bold().underline());
+        println!("{}", "─".repeat(70).dimmed());
+
+        let mut langs: Vec<_> = results.language_stats.iter().collect();
+        langs.sort_by_key(|(_, stats)| std::cmp::Reverse(stats.code_lines));
+
+        for (lang, stats) in langs {
+            // `percentage` is always in 0.0..=100.0, so this cast never
+            // truncates a meaningful fraction or flips sign.
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let bar_length = (stats.percentage / 2.0) as usize;
+            let bar = "█".repeat(bar_length.min(40));
+
+            println!(
+                "  {} {:>6.1}% │ {} files │ {} lines │ {}",
+                format!("{lang:<15}").cyan().bold(),
+                stats.percentage,
+                format!("{:>4}", stats.files).yellow(),
+                format!("{:>6}", stats.code_lines).green(),
+                bar.bright_green()
+            );
+        }
+        println!();
+    }
 
     println!("{}", "Summary Statistics:".bold().underline());
     println!("{}", "─".repeat(70).dimmed());
