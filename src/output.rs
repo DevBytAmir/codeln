@@ -1,11 +1,23 @@
-//! Renders a colorized report from `CountResults`.
+//! Renders a `CountResults` in the format requested via `--format`
+//! (text, json, or csv).
 
+use crate::config::Config;
 use crate::counter::CountResults;
 use anyhow::{Ok, Result};
 use colored::Colorize;
 
+/// Dispatches to the renderer for `config.format`.
+pub fn print_results(results: &CountResults, config: &Config) -> Result<()> {
+    match config.format.as_str() {
+        "json" => print_json(results)?,
+        "csv" => print_csv(results)?,
+        _ => print_text(results)?,
+    }
+    Ok(())
+}
+
 /// Human-readable, colorized report: language breakdown and summary totals.
-pub fn print_text(results: &CountResults) -> Result<()> {
+fn print_text(results: &CountResults) -> Result<()> {
     println!(
         "\n{}",
         "╔════════════════════════════════════════════════╗".cyan()
@@ -100,4 +112,73 @@ pub fn print_text(results: &CountResults) -> Result<()> {
 
     println!();
     Ok(())
+}
+
+/// Pretty-printed JSON dump of the full `CountResults`.
+fn print_json(results: &CountResults) -> Result<()> {
+    let json = serde_json::to_string_pretty(results)?;
+    println!("{json}");
+    Ok(())
+}
+
+/// CSV with a trailing TOTAL row.
+fn print_csv(results: &CountResults) -> Result<()> {
+    let mut wtr = csv::Writer::from_writer(std::io::stdout());
+    write_csv(&mut wtr, results)?;
+    wtr.flush()?;
+    Ok(())
+}
+
+fn write_csv<W: std::io::Write>(wtr: &mut csv::Writer<W>, results: &CountResults) -> Result<()> {
+    wtr.write_record(["file", "total", "blank", "comments", "code"])?;
+    wtr.write_record([
+        "TOTAL",
+        &results.total_lines.to_string(),
+        &results.blank_lines.to_string(),
+        &results.comment_lines.to_string(),
+        &results.code_lines.to_string(),
+    ])?;
+
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn sample_results() -> CountResults {
+        CountResults {
+            total_files: 1,
+            total_lines: 4,
+            blank_lines: 1,
+            comment_lines: 1,
+            code_lines: 2,
+            ..CountResults::default()
+        }
+    }
+    #[test]
+    fn csv_includes_a_total_row() {
+        let results = sample_results();
+
+        let mut wtr = csv::Writer::from_writer(vec![]);
+        write_csv(&mut wtr, &results).unwrap();
+        let output = String::from_utf8(wtr.into_inner().unwrap()).unwrap();
+
+        assert!(output.contains("TOTAL,4,1,1,2"));
+    }
+
+    #[test]
+    fn print_results_dispatches_on_config_format() {
+        let results = sample_results();
+        let mut config = Config {
+            format: "json".to_string(),
+            ..Config::default()
+        };
+        assert!(print_results(&results, &config).is_ok());
+
+        config.format = "csv".to_string();
+        assert!(print_results(&results, &config).is_ok());
+
+        config.format = "text".to_string();
+        assert!(print_results(&results, &config).is_ok());
+    }
 }

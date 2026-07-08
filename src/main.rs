@@ -24,7 +24,7 @@ fn run() -> Result<()> {
 
     let config = config::Config::load(&args)?;
     let results = counter::count_lines(&config.path)?;
-    output::print_text(&results)?;
+    output::print_results(&results, &config)?;
 
     Ok(())
 }

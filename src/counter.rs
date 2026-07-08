@@ -2,13 +2,14 @@
 
 use crate::languages::get_language_name;
 use anyhow::Result;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::Path;
 use walkdir::WalkDir;
 
 /// Aggregate line counts and per-language breakdowns for one run.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 pub struct CountResults {
     pub total_files: usize,
     pub total_lines: usize,
@@ -19,7 +20,7 @@ pub struct CountResults {
 }
 
 /// Line counts for a single file.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FileCount {
     pub total: usize,
     pub blank: usize,
@@ -28,9 +29,10 @@ pub struct FileCount {
 }
 
 /// Aggregate stats for one detected language, as a share of total code lines.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LanguageStats {
     pub files: usize,
+    pub lines: usize,
     pub code_lines: usize,
     /// This language's share of `CountResults::code_lines`, 0-100.
     pub percentage: f64,
@@ -44,7 +46,7 @@ pub struct LanguageStats {
 #[allow(clippy::unnecessary_wraps)]
 pub fn count_lines(root: &Path) -> Result<CountResults> {
     let mut results = CountResults::default();
-    let mut language_files: HashMap<String, Vec<usize>> = HashMap::new();
+    let mut language_files: HashMap<String, Vec<(usize, usize)>> = HashMap::new();
 
     let walker = WalkDir::new(root);
 
@@ -78,13 +80,14 @@ pub fn count_lines(root: &Path) -> Result<CountResults> {
             language_files
                 .entry(lang.to_string())
                 .or_default()
-                .push(counts.code);
+                .push((counts.total, counts.code));
         }
     }
 
     for (lang, files) in language_files {
         let file_count = files.len();
-        let code_lines: usize = files.iter().sum();
+        let total_lines: usize = files.iter().map(|(total, _)| total).sum();
+        let code_lines: usize = files.iter().map(|(_, code)| code).sum();
         // Line counts are nowhere near f64's 2^52 exact-integer limit, so
         // the precision loss clippy warns about here is not a real concern.
         #[allow(clippy::cast_precision_loss)]
@@ -98,6 +101,7 @@ pub fn count_lines(root: &Path) -> Result<CountResults> {
             lang,
             LanguageStats {
                 files: file_count,
+                lines: total_lines,
                 code_lines,
                 percentage,
             },
