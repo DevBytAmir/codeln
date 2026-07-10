@@ -3,6 +3,7 @@
 mod cli;
 mod config;
 mod counter;
+mod filter;
 mod languages;
 mod output;
 
@@ -23,7 +24,8 @@ fn run() -> Result<()> {
     };
 
     let config = config::Config::load(&args)?;
-    let results = counter::count_lines(&config.path)?;
+    let filter = filter::FileFilter::new(&config);
+    let results = counter::count_lines(&config.path, &filter)?;
     output::print_results(&results, &config)?;
 
     Ok(())

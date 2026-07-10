@@ -13,5 +13,6 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - `codeln [PATH]` counts the total, blank, comment and code lines of every file in a directory tree.
 - A per-language breakdown in the output.
 - `--format json` and `--format csv`.
+- `-i/--include-ext`, `-x/--exclude-ext`, `-d/--exclude-dirs` and `-f/--exclude-files`, and built-in excludes for common version control, build and dependency folders.
 
 [Unreleased]: https://github.com/DevBytAmir/codeln/commits/main

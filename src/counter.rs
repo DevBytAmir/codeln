@@ -1,5 +1,7 @@
-//! Walks the target directory and produces line/language statistics.
+//! Walks the target directory and produces line/language statistics for
+//! files that pass the `FileFilter`.
 
+use crate::filter::FileFilter;
 use crate::languages::get_language_name;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
@@ -38,17 +40,30 @@ pub struct LanguageStats {
     pub percentage: f64,
 }
 
-/// Walks `root` and counts lines in every file.
-/// Unreadable or non-UTF-8 files are skipped, not fatal.
+/// Walks `root`, applying `filter`, and counts lines in every file that
+/// passes. Unreadable or non-UTF-8 files are skipped, not fatal.
 // Currently infallible (all fs errors are caught and skipped), but kept as
 // `Result` since it's the natural place to propagate a walk-level failure
 // later without changing every caller's signature.
 #[allow(clippy::unnecessary_wraps)]
-pub fn count_lines(root: &Path) -> Result<CountResults> {
+pub fn count_lines(root: &Path, filter: &FileFilter) -> Result<CountResults> {
     let mut results = CountResults::default();
     let mut language_files: HashMap<String, Vec<(usize, usize)>> = HashMap::new();
 
-    let walker = WalkDir::new(root);
+    let walker = WalkDir::new(root)
+        .into_iter()
+        // Never prune the root itself, or a root named e.g. "vendor"
+        // would return zero results.
+        .filter_entry(|e| {
+            if e.depth() == 0 {
+                return true;
+            }
+            if e.file_type().is_dir() {
+                filter.should_process_dir(e.path())
+            } else {
+                true
+            }
+        });
 
     for entry in walker {
         let entry = match entry {
@@ -64,6 +79,11 @@ pub fn count_lines(root: &Path) -> Result<CountResults> {
         if !entry.file_type().is_file() {
             continue;
         }
+
+        if !filter.should_process_file(path) {
+            continue;
+        }
+
         if let Ok(content) = fs::read_to_string(path) {
             let counts = count_file_lines(&content);
 
@@ -172,6 +192,8 @@ fn count_file_lines(content: &str) -> FileCount {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::Config;
+    use crate::filter::FileFilter;
     use std::fs;
 
     #[test]
@@ -200,7 +222,9 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         build(&dir);
 
-        let results = count_lines(&dir).unwrap();
+        let config = Config::default();
+        let filter = FileFilter::new(&config);
+        let results = count_lines(&dir, &filter).unwrap();
 
         fs::remove_dir_all(&dir).unwrap();
         results
@@ -222,6 +246,40 @@ mod tests {
         let total_pct: f64 = results.language_stats.values().map(|s| s.percentage).sum();
         assert!((total_pct - 100.0).abs() < 0.01, "got {total_pct}");
     }
+
+    #[test]
+    fn excluded_directories_are_never_visited() {
+        let results = in_temp_dir("exclude_dirs", |dir| {
+            fs::write(dir.join("a.rs"), "fn main() {}\n").unwrap();
+            fs::create_dir_all(dir.join("node_modules")).unwrap();
+            fs::write(dir.join("node_modules/junk.js"), "console.log(1);\n").unwrap();
+        });
+
+        assert_eq!(results.total_files, 1);
+    }
+
+    #[test]
+    fn analyzing_a_dir_whose_own_name_matches_an_exclude_entry_still_works() {
+        // "vendor" is one of Config::default()'s excluded directory names.
+        // The root itself must never be pruned by that rule, only its
+        // descendants.
+        let dir = std::env::temp_dir().join("codeln_counter_test_root_self_exclude/vendor");
+        let parent = dir.parent().unwrap().to_path_buf();
+        let _ = fs::remove_dir_all(&parent);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("a.rs"), "fn main() {}\n").unwrap();
+
+        let config = Config::default();
+        let filter = FileFilter::new(&config);
+        let results = count_lines(&dir, &filter).unwrap();
+
+        fs::remove_dir_all(&parent).unwrap();
+
+        assert_eq!(
+            results.total_files, 1,
+            "root named 'vendor' must still be walked"
+        );
+    }
     #[test]
     fn analyzing_a_single_file_path() {
         let dir = std::env::temp_dir().join("codeln_counter_test_single_file");
@@ -230,7 +288,9 @@ mod tests {
         let file_path = dir.join("top.rs");
         fs::write(&file_path, "fn main() {}\n").unwrap();
 
-        let results = count_lines(&file_path).unwrap();
+        let config = Config::default();
+        let filter = FileFilter::new(&config);
+        let results = count_lines(&file_path, &filter).unwrap();
 
         fs::remove_dir_all(&dir).unwrap();
 

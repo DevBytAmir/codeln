@@ -1,13 +1,15 @@
 use clap::{Parser, ValueHint};
 use std::path::PathBuf;
 
-/// `CodeLn` - A professional source code line counter.
+/// `CodeLn` - A professional source code line counter with advanced filtering capabilities.
 ///
 /// `CodeLn` analyzes your codebase and provides detailed statistics about lines of code,
-/// including total lines, blank lines, comments, and pure code lines.
+/// including total lines, blank lines, comments, and pure code lines. It supports
+/// flexible filtering through command-line arguments.
 ///
 /// Examples:
 ///   codeln                                   # Analyze current directory
+///   codeln -i rs,py -x txt,md                # Filter by extensions
 #[derive(Parser, Debug)]
 #[command(name = "codeln")]
 #[command(author = "DevBytAmir")]
@@ -23,6 +25,46 @@ pub struct Args {
     /// Defaults to the current working directory if unset.
     #[arg(value_name = "PATH", value_hint = ValueHint::DirPath, help_heading = "General")]
     pub path: Option<PathBuf>,
+
+    /// Only include files with these specific extensions (comma-separated).
+    #[arg(
+        short = 'i',
+        long = "include-ext",
+        value_delimiter = ',',
+        value_name = "EXTENSIONS",
+        help_heading = "Filtering"
+    )]
+    pub include_ext: Option<Vec<String>>,
+
+    /// Exclude files with these extensions (comma-separated).
+    #[arg(
+        short = 'x',
+        long = "exclude-ext",
+        value_delimiter = ',',
+        value_name = "EXTENSIONS",
+        help_heading = "Filtering"
+    )]
+    pub exclude_ext: Option<Vec<String>>,
+
+    /// Directories to exclude (comma-separated).
+    #[arg(
+        short = 'd',
+        long = "exclude-dirs",
+        value_delimiter = ',',
+        value_name = "DIRECTORIES",
+        help_heading = "Filtering"
+    )]
+    pub exclude_dirs: Option<Vec<String>>,
+
+    /// Specific files to exclude (comma-separated).
+    #[arg(
+        short = 'f',
+        long = "exclude-files",
+        value_delimiter = ',',
+        value_name = "FILES",
+        help_heading = "Filtering"
+    )]
+    pub exclude_files: Option<Vec<String>>,
 
     /// Output format (text, json, csv).
     ///
@@ -59,5 +101,14 @@ mod tests {
     #[test]
     fn rejects_invalid_format_value() {
         assert!(Args::try_parse_from(["codeln", "--format", "xml"]).is_err());
+    }
+
+    #[test]
+    fn comma_separated_extensions_are_split() {
+        let args = Args::try_parse_from(["codeln", "-i", "rs,py,go"]).unwrap();
+        assert_eq!(
+            args.include_ext,
+            Some(vec!["rs".to_string(), "py".to_string(), "go".to_string()])
+        );
     }
 }
