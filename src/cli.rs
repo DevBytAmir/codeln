@@ -5,10 +5,11 @@ use std::path::PathBuf;
 ///
 /// `CodeLn` analyzes your codebase and provides detailed statistics about lines of code,
 /// including total lines, blank lines, comments, and pure code lines. It supports
-/// flexible filtering through command-line arguments.
+/// flexible filtering through both configuration files and command-line arguments.
 ///
 /// Examples:
 ///   codeln                                   # Analyze current directory
+///   codeln -c codeln.toml                    # Use configuration file
 ///   codeln -i rs,py -x txt,md                # Filter by extensions
 #[derive(Parser, Debug)]
 #[command(name = "codeln")]
@@ -17,14 +18,23 @@ use std::path::PathBuf;
 #[command(about = "Professional line counter for code projects")]
 #[command(
     long_about = "CodeLn is a professional source code line counter that provides \
-    detailed statistics about your codebase."
+    detailed statistics about your codebase. It supports flexible filtering through both \
+    configuration files and command-line arguments, making it suitable for projects of any size."
 )]
 #[command(arg_required_else_help = false)]
 pub struct Args {
     /// Path to the directory or file to analyze.
-    /// Defaults to the current working directory if unset.
+    ///
+    /// Defaults to the config file's `path`, or the current working
+    /// directory if unset.
     #[arg(value_name = "PATH", value_hint = ValueHint::DirPath, help_heading = "General")]
     pub path: Option<PathBuf>,
+
+    /// Path to a TOML configuration file.
+    ///
+    /// CLI flags override settings in the configuration file.
+    #[arg(short = 'c', long, value_name = "FILE", help_heading = "General")]
+    pub config: Option<PathBuf>,
 
     /// Only include files with these specific extensions (comma-separated).
     #[arg(
@@ -68,7 +78,7 @@ pub struct Args {
 
     /// Output format (text, json, csv).
     ///
-    /// Defaults to "text" if unset.
+    /// Defaults to the config file's `format`, or "text" if unset.
     #[arg(long, value_name = "FORMAT", value_parser = ["text", "json", "csv"], help_heading = "Output")]
     pub format: Option<String>,
 }
