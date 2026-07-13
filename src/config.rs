@@ -153,6 +153,7 @@ mod tests {
             exclude_dirs: None,
             exclude_files: None,
             format: None,
+            init: false,
         }
     }
 

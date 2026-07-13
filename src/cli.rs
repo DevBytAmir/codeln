@@ -81,6 +81,12 @@ pub struct Args {
     /// Defaults to the config file's `format`, or "text" if unset.
     #[arg(long, value_name = "FORMAT", value_parser = ["text", "json", "csv"], help_heading = "Output")]
     pub format: Option<String>,
+
+    /// Generate a default configuration file (`codeln.toml`) in the current directory.
+    ///
+    /// Prompts for confirmation if the file already exists.
+    #[arg(long, help_heading = "Configuration")]
+    pub init: bool,
 }
 
 #[cfg(test)]
