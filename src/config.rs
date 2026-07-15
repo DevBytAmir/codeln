@@ -25,6 +25,12 @@ pub struct Config {
     #[serde(default)]
     pub exclude_files: Vec<String>,
 
+    #[serde(default)]
+    pub show_details: bool,
+
+    #[serde(default)]
+    pub show_excluded: bool,
+
     #[serde(default = "default_format")]
     pub format: String,
 }
@@ -110,6 +116,14 @@ impl Config {
             config.exclude_files.extend(files.clone());
         }
 
+        if args.show_details {
+            config.show_details = true;
+        }
+
+        if args.show_excluded {
+            config.show_excluded = true;
+        }
+
         if let Some(ref format) = args.format {
             format.clone_into(&mut config.format);
         }
@@ -134,6 +148,8 @@ impl Default for Config {
             exclude_ext: default_exclude_ext(),
             exclude_dirs: default_exclude_dirs(),
             exclude_files: vec![],
+            show_details: false,
+            show_excluded: false,
             format: default_format(),
         }
     }
@@ -152,6 +168,8 @@ mod tests {
             exclude_ext: None,
             exclude_dirs: None,
             exclude_files: None,
+            show_details: false,
+            show_excluded: false,
             format: None,
             init: false,
         }
@@ -160,6 +178,8 @@ mod tests {
     #[test]
     fn default_config_matches_documented_defaults() {
         let config = Config::default();
+        assert!(!config.show_details);
+        assert!(!config.show_excluded);
         assert_eq!(config.format, "text");
         assert!(config.exclude_dirs.contains(&"node_modules".to_string()));
     }

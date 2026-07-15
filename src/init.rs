@@ -115,6 +115,17 @@ exclude_files = [
     "poetry.lock",
 ]
 
+# Display Options
+# ----------------
+
+# Show detailed line counts for each individual file
+# Useful for finding which files have the most code
+show_details = false
+
+# Show list of files that were excluded by filters
+# Helpful for debugging filter configurations
+show_excluded = false
+
 # Output Options
 # --------------
 
@@ -136,6 +147,8 @@ mod tests {
         let parsed: Config = toml::from_str(&content).expect("template must be valid TOML");
         let defaults = Config::default();
 
+        assert_eq!(parsed.show_details, defaults.show_details);
+        assert_eq!(parsed.show_excluded, defaults.show_excluded);
         assert_eq!(parsed.format, defaults.format);
         assert_eq!(parsed.exclude_ext, vec!["lock", "log", "tmp", "cache"]);
     }

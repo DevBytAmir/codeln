@@ -62,6 +62,17 @@ exclude_files = [
     "poetry.lock",
 ]
 
+# Display Options
+# ----------------
+
+# Show detailed line counts for each individual file
+# Useful for finding which files have the most code
+show_details = false
+
+# Show list of files that were excluded by filters
+# Helpful for debugging filter configurations
+show_excluded = false
+
 # Output Options
 # --------------
 

@@ -1,6 +1,7 @@
 //! Walks the target directory and produces line/language statistics for
 //! files that pass the `FileFilter`.
 
+use crate::config::Config;
 use crate::filter::FileFilter;
 use crate::languages::get_language_name;
 use anyhow::Result;
@@ -10,7 +11,7 @@ use std::fs;
 use std::path::Path;
 use walkdir::WalkDir;
 
-/// Aggregate line counts and per-language breakdowns for one run.
+/// Aggregate line counts and per-file/per-language breakdowns for one run.
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct CountResults {
     pub total_files: usize,
@@ -18,6 +19,12 @@ pub struct CountResults {
     pub blank_lines: usize,
     pub comment_lines: usize,
     pub code_lines: usize,
+    /// Per-file counts, keyed by relative path. Only populated when
+    /// `show_details` is set. A `BTreeMap` for deterministic output.
+    pub file_counts: BTreeMap<String, FileCount>,
+    /// Files and pruned directories skipped by the filter, relative to
+    /// the root. Only populated when `show_excluded` is set.
+    pub excluded_files: Vec<String>,
     pub language_stats: BTreeMap<String, LanguageStats>,
 }
 
@@ -40,15 +47,28 @@ pub struct LanguageStats {
     pub percentage: f64,
 }
 
+/// Renders `path` relative to `root`, falling back to the file name when
+/// they're equal (root is a single file).
+fn relative_display(path: &Path, root: &Path) -> String {
+    let stripped = path.strip_prefix(root).unwrap_or(path);
+    if stripped.as_os_str().is_empty() {
+        path.file_name()
+            .map_or_else(|| path.display().to_string(), |n| n.display().to_string())
+    } else {
+        stripped.display().to_string()
+    }
+}
+
 /// Walks `root`, applying `filter`, and counts lines in every file that
 /// passes. Unreadable or non-UTF-8 files are skipped, not fatal.
 // Currently infallible (all fs errors are caught and skipped), but kept as
 // `Result` since it's the natural place to propagate a walk-level failure
 // later without changing every caller's signature.
 #[allow(clippy::unnecessary_wraps)]
-pub fn count_lines(root: &Path, filter: &FileFilter) -> Result<CountResults> {
+pub fn count_lines(root: &Path, filter: &FileFilter, config: &Config) -> Result<CountResults> {
     let mut results = CountResults::default();
     let mut language_files: HashMap<String, Vec<(usize, usize)>> = HashMap::new();
+    let mut excluded_dirs: Vec<String> = Vec::new();
 
     let walker = WalkDir::new(root)
         .into_iter()
@@ -59,7 +79,11 @@ pub fn count_lines(root: &Path, filter: &FileFilter) -> Result<CountResults> {
                 return true;
             }
             if e.file_type().is_dir() {
-                filter.should_process_dir(e.path())
+                let keep = filter.should_process_dir(e.path());
+                if !keep && config.show_excluded {
+                    excluded_dirs.push(relative_display(e.path(), root));
+                }
+                keep
             } else {
                 true
             }
@@ -81,6 +105,9 @@ pub fn count_lines(root: &Path, filter: &FileFilter) -> Result<CountResults> {
         }
 
         if !filter.should_process_file(path) {
+            if config.show_excluded {
+                results.excluded_files.push(relative_display(path, root));
+            }
             continue;
         }
 
@@ -101,8 +128,17 @@ pub fn count_lines(root: &Path, filter: &FileFilter) -> Result<CountResults> {
                 .entry(lang.to_string())
                 .or_default()
                 .push((counts.total, counts.code));
+
+            if config.show_details {
+                results
+                    .file_counts
+                    .insert(relative_display(path, root), counts);
+            }
         }
     }
+
+    results.excluded_files.extend(excluded_dirs);
+    results.excluded_files.sort();
 
     for (lang, files) in language_files {
         let file_count = files.len();
@@ -192,9 +228,15 @@ fn count_file_lines(content: &str) -> FileCount {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::Config;
     use crate::filter::FileFilter;
     use std::fs;
+
+    fn config_with_show_details() -> Config {
+        Config {
+            show_details: true,
+            ..Config::default()
+        }
+    }
 
     #[test]
     fn classifies_blank_comment_and_code_lines() {
@@ -222,9 +264,9 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         build(&dir);
 
-        let config = Config::default();
+        let config = config_with_show_details();
         let filter = FileFilter::new(&config);
-        let results = count_lines(&dir, &filter).unwrap();
+        let results = count_lines(&dir, &filter, &config).unwrap();
 
         fs::remove_dir_all(&dir).unwrap();
         results
@@ -256,6 +298,7 @@ mod tests {
         });
 
         assert_eq!(results.total_files, 1);
+        assert!(!results.file_counts.contains_key("node_modules/junk.js"));
     }
 
     #[test]
@@ -269,9 +312,9 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("a.rs"), "fn main() {}\n").unwrap();
 
-        let config = Config::default();
+        let config = config_with_show_details();
         let filter = FileFilter::new(&config);
-        let results = count_lines(&dir, &filter).unwrap();
+        let results = count_lines(&dir, &filter, &config).unwrap();
 
         fs::remove_dir_all(&parent).unwrap();
 
@@ -280,20 +323,46 @@ mod tests {
             "root named 'vendor' must still be walked"
         );
     }
+
     #[test]
-    fn analyzing_a_single_file_path() {
+    fn show_excluded_reports_pruned_directories_not_just_files() {
+        let dir = std::env::temp_dir().join("codeln_counter_test_show_excluded_dirs");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("a.rs"), "fn main() {}\n").unwrap();
+        fs::create_dir_all(dir.join("node_modules")).unwrap();
+        fs::write(dir.join("node_modules/junk.js"), "console.log(1);\n").unwrap();
+
+        let mut config = config_with_show_details();
+        config.show_excluded = true;
+        let filter = FileFilter::new(&config);
+        let results = count_lines(&dir, &filter, &config).unwrap();
+
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(results.total_files, 1);
+        assert!(results.excluded_files.contains(&"node_modules".to_string()));
+    }
+
+    #[test]
+    fn analyzing_a_single_file_path_keeps_its_filename() {
         let dir = std::env::temp_dir().join("codeln_counter_test_single_file");
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let file_path = dir.join("top.rs");
         fs::write(&file_path, "fn main() {}\n").unwrap();
 
-        let config = Config::default();
+        let config = config_with_show_details();
         let filter = FileFilter::new(&config);
-        let results = count_lines(&file_path, &filter).unwrap();
+        let results = count_lines(&file_path, &filter, &config).unwrap();
 
         fs::remove_dir_all(&dir).unwrap();
 
         assert_eq!(results.total_files, 1);
+        assert!(
+            results.file_counts.contains_key("top.rs"),
+            "expected 'top.rs' key, got {:?}",
+            results.file_counts.keys().collect::<Vec<_>>()
+        );
     }
 }

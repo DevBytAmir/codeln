@@ -9,6 +9,7 @@ use std::path::PathBuf;
 ///
 /// Examples:
 ///   codeln                                   # Analyze current directory
+///   codeln ./src --show-details              # Analyze with per-file breakdown
 ///   codeln -c codeln.toml                    # Use configuration file
 ///   codeln -i rs,py -x txt,md                # Filter by extensions
 #[derive(Parser, Debug)]
@@ -75,6 +76,14 @@ pub struct Args {
         help_heading = "Filtering"
     )]
     pub exclude_files: Option<Vec<String>>,
+
+    /// Display line counts for each individual file.
+    #[arg(long, help_heading = "Output")]
+    pub show_details: bool,
+
+    /// Display list of files and directories that were excluded.
+    #[arg(long, help_heading = "Output")]
+    pub show_excluded: bool,
 
     /// Output format (text, json, csv).
     ///

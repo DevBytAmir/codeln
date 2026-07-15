@@ -30,7 +30,7 @@ fn run() -> Result<()> {
 
     let config = config::Config::load(&args)?;
     let filter = filter::FileFilter::new(&config);
-    let results = counter::count_lines(&config.path, &filter)?;
+    let results = counter::count_lines(&config.path, &filter, &config)?;
     output::print_results(&results, &config)?;
 
     Ok(())
