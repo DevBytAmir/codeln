@@ -126,6 +126,18 @@ show_details = false
 # Helpful for debugging filter configurations
 show_excluded = false
 
+# Traversal Options
+# -----------------
+
+# Follow symbolic links during directory traversal
+# Warning: May cause infinite loops if links create cycles
+follow_links = false
+
+# Maximum directory depth to traverse
+# Uncomment and set a value to limit recursion depth
+# Depth 1 = only specified directory, 2 = one level down, etc.
+# max_depth = 10
+
 # Output Options
 # --------------
 
@@ -149,6 +161,7 @@ mod tests {
 
         assert_eq!(parsed.show_details, defaults.show_details);
         assert_eq!(parsed.show_excluded, defaults.show_excluded);
+        assert_eq!(parsed.follow_links, defaults.follow_links);
         assert_eq!(parsed.format, defaults.format);
         assert_eq!(parsed.exclude_ext, vec!["lock", "log", "tmp", "cache"]);
     }

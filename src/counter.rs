@@ -71,10 +71,12 @@ pub fn count_lines(root: &Path, filter: &FileFilter, config: &Config) -> Result<
     let mut excluded_dirs: Vec<String> = Vec::new();
 
     let walker = WalkDir::new(root)
+        .follow_links(config.follow_links)
+        .max_depth(config.max_depth.unwrap_or(usize::MAX))
         .into_iter()
-        // Never prune the root itself, or a root named e.g. "vendor"
-        // would return zero results.
         .filter_entry(|e| {
+            // Never prune the root itself, or a root named e.g. "vendor"
+            // would return zero results.
             if e.depth() == 0 {
                 return true;
             }
@@ -100,6 +102,8 @@ pub fn count_lines(root: &Path, filter: &FileFilter, config: &Config) -> Result<
 
         let path = entry.path();
 
+        // Use the entry's own type, not a fresh stat, so --follow-links
+        // applies to file symlinks too.
         if !entry.file_type().is_file() {
             continue;
         }
@@ -363,6 +367,38 @@ mod tests {
             results.file_counts.contains_key("top.rs"),
             "expected 'top.rs' key, got {:?}",
             results.file_counts.keys().collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn follow_links_gates_symlinked_files_not_just_directories() {
+        let dir = std::env::temp_dir().join("codeln_counter_test_symlinked_file");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("real.rs"), "fn main() {}\n").unwrap();
+        std::os::unix::fs::symlink(dir.join("real.rs"), dir.join("link.rs")).unwrap();
+
+        let config = config_with_show_details();
+        let filter = FileFilter::new(&config);
+        let without_follow = count_lines(&dir, &filter, &config).unwrap();
+
+        let config_follow = Config {
+            follow_links: true,
+            ..config_with_show_details()
+        };
+        let filter_follow = FileFilter::new(&config_follow);
+        let with_follow = count_lines(&dir, &filter_follow, &config_follow).unwrap();
+
+        fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(
+            without_follow.total_files, 1,
+            "symlink must not be dereferenced by default"
+        );
+        assert_eq!(
+            with_follow.total_files, 2,
+            "symlink must be counted as its own file with --follow-links"
         );
     }
 }

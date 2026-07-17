@@ -12,6 +12,7 @@ use std::path::PathBuf;
 ///   codeln ./src --show-details              # Analyze with per-file breakdown
 ///   codeln -c codeln.toml                    # Use configuration file
 ///   codeln -i rs,py -x txt,md                # Filter by extensions
+///   codeln -d target,build --max-depth 5     # Exclude directories with depth limit
 #[derive(Parser, Debug)]
 #[command(name = "codeln")]
 #[command(author = "DevBytAmir")]
@@ -23,6 +24,9 @@ use std::path::PathBuf;
     configuration files and command-line arguments, making it suitable for projects of any size."
 )]
 #[command(arg_required_else_help = false)]
+// A CLI args struct is inherently a pile of independent on/off flags; splitting
+// them into sub-structs would hurt clap ergonomics for no real benefit.
+#[allow(clippy::struct_excessive_bools)]
 pub struct Args {
     /// Path to the directory or file to analyze.
     ///
@@ -76,6 +80,14 @@ pub struct Args {
         help_heading = "Filtering"
     )]
     pub exclude_files: Option<Vec<String>>,
+
+    /// Follow symbolic links during traversal.
+    #[arg(long, help_heading = "Traversal")]
+    pub follow_links: bool,
+
+    /// Maximum directory depth to traverse.
+    #[arg(long, value_name = "DEPTH", help_heading = "Traversal")]
+    pub max_depth: Option<usize>,
 
     /// Display line counts for each individual file.
     #[arg(long, help_heading = "Output")]

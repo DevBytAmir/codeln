@@ -31,6 +31,12 @@ pub struct Config {
     #[serde(default)]
     pub show_excluded: bool,
 
+    #[serde(default)]
+    pub follow_links: bool,
+
+    #[serde(default)]
+    pub max_depth: Option<usize>,
+
     #[serde(default = "default_format")]
     pub format: String,
 }
@@ -124,6 +130,14 @@ impl Config {
             config.show_excluded = true;
         }
 
+        if args.follow_links {
+            config.follow_links = true;
+        }
+
+        if args.max_depth.is_some() {
+            config.max_depth = args.max_depth;
+        }
+
         if let Some(ref format) = args.format {
             format.clone_into(&mut config.format);
         }
@@ -150,6 +164,8 @@ impl Default for Config {
             exclude_files: vec![],
             show_details: false,
             show_excluded: false,
+            follow_links: false,
+            max_depth: None,
             format: default_format(),
         }
     }
@@ -168,6 +184,8 @@ mod tests {
             exclude_ext: None,
             exclude_dirs: None,
             exclude_files: None,
+            follow_links: false,
+            max_depth: None,
             show_details: false,
             show_excluded: false,
             format: None,

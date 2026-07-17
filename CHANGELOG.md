@@ -17,5 +17,6 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - `-c/--config` reads settings from a TOML file, and command line flags override it.
 - `--init` writes a documented `codeln.toml`.
 - `--show-details` for a line per file, and `--show-excluded` for what the filters left out.
+- `--max-depth` and `--follow-links`.
 
 [Unreleased]: https://github.com/DevBytAmir/codeln/commits/main
