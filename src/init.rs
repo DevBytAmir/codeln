@@ -126,6 +126,17 @@ show_details = false
 # Helpful for debugging filter configurations
 show_excluded = false
 
+# Counting Options
+# ----------------
+
+# Count blank lines in the statistics
+# Blank lines are lines containing only whitespace
+count_blank = true
+
+# Count comment lines in the statistics
+# Supports common comment styles: //, #, /* */, <!--
+count_comments = true
+
 # Traversal Options
 # -----------------
 
@@ -161,6 +172,8 @@ mod tests {
 
         assert_eq!(parsed.show_details, defaults.show_details);
         assert_eq!(parsed.show_excluded, defaults.show_excluded);
+        assert_eq!(parsed.count_blank, defaults.count_blank);
+        assert_eq!(parsed.count_comments, defaults.count_comments);
         assert_eq!(parsed.follow_links, defaults.follow_links);
         assert_eq!(parsed.format, defaults.format);
         assert_eq!(parsed.exclude_ext, vec!["lock", "log", "tmp", "cache"]);

@@ -8,6 +8,8 @@ use std::fs;
 use std::path::PathBuf;
 
 /// Effective settings for one run, after merging config file and CLI args.
+// Mirrors `Args`: a config struct legitimately has many independent toggles.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Config {
     #[serde(default = "default_path")]
@@ -31,6 +33,12 @@ pub struct Config {
     #[serde(default)]
     pub show_excluded: bool,
 
+    #[serde(default = "default_true")]
+    pub count_blank: bool,
+
+    #[serde(default = "default_true")]
+    pub count_comments: bool,
+
     #[serde(default)]
     pub follow_links: bool,
 
@@ -43,6 +51,10 @@ pub struct Config {
 
 fn default_path() -> PathBuf {
     PathBuf::from(".")
+}
+
+fn default_true() -> bool {
+    true
 }
 
 fn default_format() -> String {
@@ -130,6 +142,14 @@ impl Config {
             config.show_excluded = true;
         }
 
+        if args.no_count_blank {
+            config.count_blank = false;
+        }
+
+        if args.no_count_comments {
+            config.count_comments = false;
+        }
+
         if args.follow_links {
             config.follow_links = true;
         }
@@ -164,6 +184,8 @@ impl Default for Config {
             exclude_files: vec![],
             show_details: false,
             show_excluded: false,
+            count_blank: true,
+            count_comments: true,
             follow_links: false,
             max_depth: None,
             format: default_format(),
@@ -184,6 +206,8 @@ mod tests {
             exclude_ext: None,
             exclude_dirs: None,
             exclude_files: None,
+            no_count_blank: false,
+            no_count_comments: false,
             follow_links: false,
             max_depth: None,
             show_details: false,
@@ -196,6 +220,8 @@ mod tests {
     #[test]
     fn default_config_matches_documented_defaults() {
         let config = Config::default();
+        assert!(config.count_blank);
+        assert!(config.count_comments);
         assert!(!config.show_details);
         assert!(!config.show_excluded);
         assert_eq!(config.format, "text");
@@ -250,6 +276,16 @@ mod tests {
         assert!(result.is_err());
 
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn no_count_flags_turn_off_defaults() {
+        let mut args = base_args();
+        args.no_count_blank = true;
+        args.no_count_comments = true;
+        let config = Config::load(&args).unwrap();
+        assert!(!config.count_blank);
+        assert!(!config.count_comments);
     }
 
     #[test]

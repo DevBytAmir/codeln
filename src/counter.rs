@@ -116,7 +116,7 @@ pub fn count_lines(root: &Path, filter: &FileFilter, config: &Config) -> Result<
         }
 
         if let Ok(content) = fs::read_to_string(path) {
-            let counts = count_file_lines(&content);
+            let counts = count_file_lines(&content, config);
 
             results.total_files += 1;
             results.total_lines += counts.total;
@@ -172,8 +172,9 @@ pub fn count_lines(root: &Path, filter: &FileFilter, config: &Config) -> Result<
 }
 
 /// Classifies each line as blank, comment, or code. Comment detection is
-/// prefix-based, not a real lexer.
-fn count_file_lines(content: &str) -> FileCount {
+/// prefix-based, not a real lexer. Disabling `count_blank`/`count_comments`
+/// folds that category into `code` instead of tracking it separately.
+fn count_file_lines(content: &str, config: &Config) -> FileCount {
     let mut total = 0;
     let mut blank = 0;
     let mut comments = 0;
@@ -186,11 +187,15 @@ fn count_file_lines(content: &str) -> FileCount {
         let trimmed = line.trim();
 
         if trimmed.is_empty() {
-            blank += 1;
+            if config.count_blank {
+                blank += 1;
+            } else {
+                code += 1;
+            }
             continue;
         }
 
-        {
+        if config.count_comments {
             if trimmed.starts_with("/*") || trimmed.starts_with("/**") {
                 in_block_comment = true;
                 comments += 1;
@@ -245,7 +250,7 @@ mod tests {
     #[test]
     fn classifies_blank_comment_and_code_lines() {
         let content = "// header comment\nfn main() {\n\n    code();\n}\n";
-        let counts = count_file_lines(content);
+        let counts = count_file_lines(content, &Config::default());
         assert_eq!(counts.total, 5);
         assert_eq!(counts.comments, 1);
         assert_eq!(counts.blank, 1);
@@ -255,9 +260,33 @@ mod tests {
     #[test]
     fn block_comments_span_multiple_lines() {
         let content = "/*\nstill a comment\n*/\ncode();\n";
-        let counts = count_file_lines(content);
+        let counts = count_file_lines(content, &Config::default());
         assert_eq!(counts.comments, 3);
         assert_eq!(counts.code, 1);
+    }
+
+    #[test]
+    fn disabling_comment_counting_reclassifies_comments_as_code() {
+        let config = Config {
+            count_comments: false,
+            ..Config::default()
+        };
+        let content = "// not counted as a comment\ncode();\n";
+        let counts = count_file_lines(content, &config);
+        assert_eq!(counts.comments, 0);
+        assert_eq!(counts.code, 2);
+    }
+
+    #[test]
+    fn disabling_blank_counting_reclassifies_blanks_as_code() {
+        let config = Config {
+            count_blank: false,
+            ..Config::default()
+        };
+        let content = "code();\n\n\ncode();\n";
+        let counts = count_file_lines(content, &config);
+        assert_eq!(counts.blank, 0);
+        assert_eq!(counts.code, 4);
     }
 
     /// Builds a small, unique-per-test temp directory tree and runs

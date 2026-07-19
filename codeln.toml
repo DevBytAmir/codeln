@@ -73,6 +73,17 @@ show_details = false
 # Helpful for debugging filter configurations
 show_excluded = false
 
+# Counting Options
+# ----------------
+
+# Count blank lines in the statistics
+# Blank lines are lines containing only whitespace
+count_blank = true
+
+# Count comment lines in the statistics
+# Supports common comment styles: //, #, /* */, <!--
+count_comments = true
+
 # Traversal Options
 # -----------------
 

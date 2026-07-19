@@ -81,6 +81,14 @@ pub struct Args {
     )]
     pub exclude_files: Option<Vec<String>>,
 
+    /// Exclude blank lines from statistics.
+    #[arg(long, help_heading = "Counting")]
+    pub no_count_blank: bool,
+
+    /// Exclude comment lines from statistics.
+    #[arg(long, help_heading = "Counting")]
+    pub no_count_comments: bool,
+
     /// Follow symbolic links during traversal.
     #[arg(long, help_heading = "Traversal")]
     pub follow_links: bool,

@@ -96,7 +96,7 @@ fn print_text(results: &CountResults, config: &Config) -> Result<()> {
         format!("{:>10}", results.total_lines).green().bold()
     );
 
-    {
+    if config.count_blank {
         println!(
             "  {} {}",
             "  ├─ Blank Lines: ".dimmed(),
@@ -104,7 +104,7 @@ fn print_text(results: &CountResults, config: &Config) -> Result<()> {
         );
     }
 
-    {
+    if config.count_comments {
         println!(
             "  {} {}",
             "  ├─ Comments:    ".dimmed(),
@@ -118,7 +118,7 @@ fn print_text(results: &CountResults, config: &Config) -> Result<()> {
         format!("{:>10}", results.code_lines).green().bold()
     );
 
-    {
+    if config.count_blank && config.count_comments {
         // Line counts are nowhere near f64's 2^52 exact-integer limit, so
         // the precision loss clippy warns about here is not a real concern.
         #[allow(clippy::cast_precision_loss)]
