@@ -19,5 +19,6 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - `--show-details` for a line per file, and `--show-excluded` for what the filters left out.
 - `--max-depth` and `--follow-links`.
 - `--no-count-blank` and `--no-count-comments`, which count those lines as code.
+- CI on Linux, macOS and Windows with clippy and rustfmt, and release binaries for six targets.
 
 [Unreleased]: https://github.com/DevBytAmir/codeln/commits/main
