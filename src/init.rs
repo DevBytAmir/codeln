@@ -51,10 +51,10 @@ pub fn generate_config_file() -> Result<()> {
 /// The commented `codeln.toml` template written by `generate_config_file`.
 /// Kept in sync by hand with the `Config` fields and their defaults.
 fn generate_default_config_content() -> String {
-    r#"# CodeLn Configuration File
+    r#"# codeln configuration file
 #
-# This file configures the behavior of CodeLn, a professional source code
-# line counter. All settings can be overridden via command-line arguments.
+# Settings for codeln. Every setting can be overridden with a command line
+# flag.
 
 # Path to analyze (can be overridden by CLI argument)
 # Defaults to current directory if not specified
@@ -74,7 +74,7 @@ exclude_ext = ["lock", "log", "tmp", "cache"]
 
 # Exclude directories
 # These directories will be completely skipped during analysis. Most of
-# the list below is already CodeLn's built-in default (used even without
+# the list below is already codeln's built-in default (used even without
 # a config file). "out", "venv", "env", and ".vs" are added here as
 # commonly-useful extras.
 exclude_dirs = [

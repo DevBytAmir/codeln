@@ -28,7 +28,7 @@ fn print_text(results: &CountResults, config: &Config) -> Result<()> {
     );
     println!(
         "{}",
-        "║        CodeLn - Line Counter Results           ║"
+        "║        codeln - Line Counter Results           ║"
             .cyan()
             .bold()
     );

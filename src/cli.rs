@@ -1,11 +1,8 @@
 use clap::{Parser, ValueHint};
 use std::path::PathBuf;
 
-/// `CodeLn` - A professional source code line counter with advanced filtering capabilities.
-///
-/// `CodeLn` analyzes your codebase and provides detailed statistics about lines of code,
-/// including total lines, blank lines, comments, and pure code lines. It supports
-/// flexible filtering through both configuration files and command-line arguments.
+/// `codeln` counts the code, comment and blank lines in a directory tree, per file and
+/// per language. Filters come from the command line or a TOML configuration file.
 ///
 /// Examples:
 ///   codeln                                   # Analyze current directory
@@ -17,11 +14,11 @@ use std::path::PathBuf;
 #[command(name = "codeln")]
 #[command(author = "DevBytAmir")]
 #[command(version = env!("CARGO_PKG_VERSION"))]
-#[command(about = "Professional line counter for code projects")]
+#[command(about = "Count code, comment and blank lines per file and language")]
 #[command(
-    long_about = "CodeLn is a professional source code line counter that provides \
-    detailed statistics about your codebase. It supports flexible filtering through both \
-    configuration files and command-line arguments, making it suitable for projects of any size."
+    long_about = "codeln counts the code, comment and blank lines in a directory tree, \
+    per file and per language, using each language's comment syntax. Filters come from the \
+    command line or a TOML configuration file, and command line flags override the file."
 )]
 #[command(arg_required_else_help = false)]
 // A CLI args struct is inherently a pile of independent on/off flags; splitting

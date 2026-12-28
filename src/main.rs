@@ -1,4 +1,4 @@
-//! `CodeLn` entry point: parse args, resolve config, walk the tree, print results.
+//! `codeln` entry point: parse args, resolve config, walk the tree, print results.
 
 mod cli;
 mod config;

@@ -1,7 +1,7 @@
-# CodeLn Configuration File
+# codeln configuration file
 #
-# This file configures the behavior of CodeLn, a professional source code
-# line counter. All settings can be overridden via command-line arguments.
+# Settings for codeln. Every setting can be overridden with a command line
+# flag.
 
 # Path to analyze (can be overridden by CLI argument)
 # Defaults to current directory if not specified
@@ -21,7 +21,7 @@ exclude_ext = ["lock", "log", "tmp", "cache"]
 
 # Exclude directories
 # These directories will be completely skipped during analysis. Most of
-# the list below is already CodeLn's built-in default (used even without
+# the list below is already codeln's built-in default (used even without
 # a config file). "out", "venv", "env", and ".vs" are added here as
 # commonly-useful extras.
 exclude_dirs = [

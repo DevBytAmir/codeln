@@ -11,6 +11,10 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 - JSON output has `blank_lines` and `comment_lines` for each language.
 
+### Changed
+
+- Plainer wording in `--help`, the `--init` template and the crate description, and the name is written codeln everywhere.
+
 ### Fixed
 
 - Comment markers depend on the language. C `#include` and `#define`, Rust attributes, Markdown headings and C-style lines starting with `--` were counted as comments.
