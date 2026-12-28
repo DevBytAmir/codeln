@@ -4,14 +4,18 @@
 /// Map a file extension to a display language name, falling back to the
 /// extension itself when it isn't in the known table.
 pub fn get_language_name(ext: &str) -> &str {
-    match ext.to_lowercase().as_str() {
+    known_language_name(ext).unwrap_or(ext)
+}
+
+fn known_language_name(ext: &str) -> Option<&'static str> {
+    Some(match ext.to_lowercase().as_str() {
         // Web
         "html" | "htm" => "HTML",
         "css" => "CSS",
         "scss" | "sass" => "SCSS/Sass",
         "less" => "Less",
         "js" | "mjs" | "cjs" => "JavaScript",
-        "ts" => "TypeScript",
+        "ts" | "mts" | "cts" => "TypeScript",
         "jsx" => "React JSX",
         "tsx" => "React TSX",
         "vue" => "Vue",
@@ -32,7 +36,8 @@ pub fn get_language_name(ext: &str) -> &str {
         "php" => "PHP",
         "pl" | "pm" => "Perl",
         "lua" => "Lua",
-        "sh" | "bash" | "zsh" => "Shell",
+        "sh" | "bash" | "zsh" | "fish" => "Shell",
+        "ps1" | "psm1" | "psd1" => "PowerShell",
 
         // JVM
         "java" => "Java",
@@ -64,6 +69,7 @@ pub fn get_language_name(ext: &str) -> &str {
         "yaml" | "yml" => "YAML",
         "toml" => "TOML",
         "xml" => "XML",
+        "svg" => "SVG",
         "sql" => "SQL",
         "proto" => "Protocol Buffers",
 
@@ -82,8 +88,59 @@ pub fn get_language_name(ext: &str) -> &str {
         "cr" => "Crystal",
 
         // Default
-        _ => ext,
-    }
+        _ => return None,
+    })
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SyntaxStyle {
+    Standard,
+    Script,
+    Templates,
+    Rust,
+    Python,
+    Ruby,
+}
+
+pub(crate) struct CommentSyntax {
+    pub line: &'static [&'static str],
+    pub block: &'static [(&'static str, &'static str)],
+    pub style: SyntaxStyle,
+}
+
+pub(crate) fn get_comment_syntax(ext: &str) -> CommentSyntax {
+    use SyntaxStyle::{Python, Ruby, Rust, Script, Standard, Templates};
+
+    const SLASH: &[&str] = &["//"];
+    const HASH: &[&str] = &["#"];
+    const DASH: &[&str] = &["--"];
+    const C_BLOCK: &[(&str, &str)] = &[("/*", "*/")];
+    const MARKUP: &[(&str, &str)] = &[("<!--", "-->")];
+
+    let (line, block, style): (&[_], &[_], _) = match known_language_name(ext) {
+        Some(
+            "C" | "C Header" | "C++" | "C++ Header" | "Go" | "Zig" | "Java" | "Kotlin" | "C#"
+            | "Swift" | "SCSS/Sass" | "Less",
+        ) => (SLASH, C_BLOCK, Standard),
+        Some("Rust") => (SLASH, C_BLOCK, Rust),
+        Some("JavaScript" | "TypeScript" | "React JSX" | "React TSX") => {
+            (SLASH, C_BLOCK, Templates)
+        }
+        Some("Vue" | "Svelte") => (SLASH, &[("<!--", "-->"), ("/*", "*/")], Templates),
+        Some("CSS") => (&[], C_BLOCK, Standard),
+        Some("PHP") => (&["//", "#"], C_BLOCK, Script),
+        Some("Python") => (HASH, &[], Python),
+        Some("Ruby") => (HASH, &[("=begin", "=end")], Ruby),
+        Some("Shell" | "Perl" | "R") => (HASH, &[], Script),
+        Some("YAML" | "TOML") => (HASH, &[], Standard),
+        Some("PowerShell") => (HASH, &[("<#", "#>")], Script),
+        Some("SQL") => (DASH, C_BLOCK, Standard),
+        Some("Lua") => (DASH, &[("--[[", "]]")], Script),
+        Some("Haskell") => (DASH, &[("{-", "-}")], Standard),
+        Some("HTML" | "XML" | "SVG" | "Markdown") => (&[], MARKUP, Standard),
+        _ => (&[], &[], Standard),
+    };
+    CommentSyntax { line, block, style }
 }
 
 #[cfg(test)]

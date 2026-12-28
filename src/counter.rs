@@ -3,10 +3,10 @@
 
 use crate::config::Config;
 use crate::filter::FileFilter;
-use crate::languages::get_language_name;
+use crate::languages::{CommentSyntax, SyntaxStyle, get_comment_syntax, get_language_name};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 use walkdir::WalkDir;
@@ -38,7 +38,7 @@ pub struct FileCount {
 }
 
 /// Aggregate stats for one detected language, as a share of total code lines.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct LanguageStats {
     pub files: usize,
     pub lines: usize,
@@ -67,7 +67,6 @@ fn relative_display(path: &Path, root: &Path) -> String {
 #[allow(clippy::unnecessary_wraps)]
 pub fn count_lines(root: &Path, filter: &FileFilter, config: &Config) -> Result<CountResults> {
     let mut results = CountResults::default();
-    let mut language_files: HashMap<String, Vec<(usize, usize)>> = HashMap::new();
     let mut excluded_dirs: Vec<String> = Vec::new();
 
     let walker = WalkDir::new(root)
@@ -116,7 +115,8 @@ pub fn count_lines(root: &Path, filter: &FileFilter, config: &Config) -> Result<
         }
 
         if let Ok(content) = fs::read_to_string(path) {
-            let counts = count_file_lines(&content, config);
+            let extension = path.extension().and_then(|ext| ext.to_str());
+            let counts = count_file_lines(&content, extension.unwrap_or_default(), config);
 
             results.total_files += 1;
             results.total_lines += counts.total;
@@ -124,14 +124,11 @@ pub fn count_lines(root: &Path, filter: &FileFilter, config: &Config) -> Result<
             results.comment_lines += counts.comments;
             results.code_lines += counts.code;
 
-            let lang = match path.extension().and_then(|e| e.to_str()) {
-                Some(ext) => get_language_name(ext),
-                None => "Other",
-            };
-            language_files
-                .entry(lang.to_string())
-                .or_default()
-                .push((counts.total, counts.code));
+            let lang = extension.map_or("Other", get_language_name);
+            let stats = results.language_stats.entry(lang.to_string()).or_default();
+            stats.files += 1;
+            stats.lines += counts.total;
+            stats.code_lines += counts.code;
 
             if config.show_details {
                 results
@@ -144,94 +141,219 @@ pub fn count_lines(root: &Path, filter: &FileFilter, config: &Config) -> Result<
     results.excluded_files.extend(excluded_dirs);
     results.excluded_files.sort();
 
-    for (lang, files) in language_files {
-        let file_count = files.len();
-        let total_lines: usize = files.iter().map(|(total, _)| total).sum();
-        let code_lines: usize = files.iter().map(|(_, code)| code).sum();
+    for stats in results.language_stats.values_mut() {
         // Line counts are nowhere near f64's 2^52 exact-integer limit, so
         // the precision loss clippy warns about here is not a real concern.
         #[allow(clippy::cast_precision_loss)]
         let percentage = if results.code_lines > 0 {
-            (code_lines as f64 / results.code_lines as f64) * 100.0
+            (stats.code_lines as f64 / results.code_lines as f64) * 100.0
         } else {
             0.0
         };
-
-        results.language_stats.insert(
-            lang,
-            LanguageStats {
-                files: file_count,
-                lines: total_lines,
-                code_lines,
-                percentage,
-            },
-        );
+        stats.percentage = percentage;
     }
 
     Ok(results)
 }
 
-/// Classifies each line as blank, comment, or code. Comment detection is
-/// prefix-based, not a real lexer. Disabling `count_blank`/`count_comments`
-/// folds that category into `code` instead of tracking it separately.
-fn count_file_lines(content: &str, config: &Config) -> FileCount {
-    let mut total = 0;
-    let mut blank = 0;
-    let mut comments = 0;
-    let mut code = 0;
+fn count_file_lines(content: &str, extension: &str, config: &Config) -> FileCount {
+    let mut counts = FileCount {
+        total: 0,
+        blank: 0,
+        comments: 0,
+        code: 0,
+    };
+    let mut classifier = LineClassifier {
+        syntax: get_comment_syntax(extension),
+        open: None,
+        python_depth: 0,
+        python_continued: false,
+    };
 
-    let mut in_block_comment = false;
-
-    for line in content.lines() {
-        total += 1;
+    for (index, line) in content.lines().enumerate() {
         let trimmed = line.trim();
+        counts.total += 1;
+        if trimmed.is_empty() && config.count_blank {
+            counts.blank += 1;
+        } else if config.count_comments && classifier.is_comment(trimmed, index == 0) {
+            counts.comments += 1;
+        } else {
+            counts.code += 1;
+        }
+    }
 
-        if trimmed.is_empty() {
-            if config.count_blank {
-                blank += 1;
-            } else {
-                code += 1;
-            }
-            continue;
+    counts
+}
+
+#[derive(Clone, Copy)]
+enum OpenSpan {
+    Block(&'static str),
+    Docstring(&'static str),
+    String(&'static str),
+}
+
+impl OpenSpan {
+    fn after_close(self, line: &str, style: SyntaxStyle) -> Option<&str> {
+        match self {
+            Self::Block(end) if style == SyntaxStyle::Ruby => strip_directive(line, end),
+            Self::Block(end) => line.split_once(end).map(|(_, tail)| tail),
+            Self::Docstring(end) | Self::String(end) => after_quoted(line, end),
+        }
+    }
+}
+
+struct LineClassifier {
+    syntax: CommentSyntax,
+    open: Option<OpenSpan>,
+    python_depth: usize,
+    python_continued: bool,
+}
+
+impl LineClassifier {
+    fn is_comment(&mut self, mut remaining: &str, first_line: bool) -> bool {
+        let style = self.syntax.style;
+        if remaining.is_empty()
+            || (self.syntax.line.is_empty() && self.syntax.block.is_empty())
+            || (first_line
+                && remaining.starts_with("#!")
+                && matches!(
+                    style,
+                    SyntaxStyle::Script
+                        | SyntaxStyle::Templates
+                        | SyntaxStyle::Python
+                        | SyntaxStyle::Ruby
+                ))
+        {
+            return false;
         }
 
-        if config.count_comments {
-            if trimmed.starts_with("/*") || trimmed.starts_with("/**") {
-                in_block_comment = true;
-                comments += 1;
-                if trimmed.contains("*/") {
-                    in_block_comment = false;
-                }
-                continue;
-            }
-
-            if in_block_comment {
-                comments += 1;
-                if trimmed.contains("*/") {
-                    in_block_comment = false;
-                }
-                continue;
-            }
-
-            if trimmed.starts_with("//")
-                || trimmed.starts_with('#')
-                || trimmed.starts_with("--")
-                || trimmed.starts_with("<!--")
+        let continued = std::mem::take(&mut self.python_continued);
+        if self.open.is_none() {
+            if style == SyntaxStyle::Ruby
+                && let [(start, end)] = self.syntax.block
+                && strip_directive(remaining, start).is_some()
             {
-                comments += 1;
-                continue;
+                self.open = Some(OpenSpan::Block(end));
+                return true;
+            }
+            if style == SyntaxStyle::Python
+                && self.python_depth == 0
+                && !continued
+                && let Some((delimiter, tail)) = python_docstring(remaining)
+            {
+                self.open = Some(OpenSpan::Docstring(delimiter));
+                remaining = tail;
             }
         }
 
-        code += 1;
-    }
+        let mut has_code = false;
+        loop {
+            if let Some(span) = self.open {
+                has_code |= matches!(span, OpenSpan::String(_));
+                let Some(tail) = span.after_close(remaining, style) else {
+                    return !has_code;
+                };
+                self.open = None;
+                remaining = tail;
+            }
 
-    FileCount {
-        total,
-        blank,
-        comments,
-        code,
+            remaining = remaining.trim_start();
+            let Some(ch) = remaining.chars().next() else {
+                return !has_code;
+            };
+
+            // Lua's block opener must take precedence over its line marker.
+            if style != SyntaxStyle::Ruby
+                && let Some((end, tail)) =
+                    self.syntax.block.iter().find_map(|(start, end)| {
+                        remaining.strip_prefix(start).map(|tail| (*end, tail))
+                    })
+            {
+                self.open = Some(OpenSpan::Block(end));
+                remaining = tail;
+                continue;
+            }
+            if self
+                .syntax
+                .line
+                .iter()
+                .any(|mark| remaining.starts_with(mark))
+            {
+                return !has_code;
+            }
+
+            has_code = true;
+            if style == SyntaxStyle::Python
+                && let Some((delimiter, tail)) = triple_quote(remaining)
+            {
+                self.open = Some(OpenSpan::String(delimiter));
+                remaining = tail;
+                continue;
+            }
+            remaining = &remaining[ch.len_utf8()..];
+            if style == SyntaxStyle::Python {
+                match ch {
+                    '(' | '[' | '{' => self.python_depth += 1,
+                    ')' | ']' | '}' => self.python_depth = self.python_depth.saturating_sub(1),
+                    '\\' if remaining.is_empty() => self.python_continued = true,
+                    _ => {}
+                }
+            }
+            let quote = match ch {
+                '"' => Some("\""),
+                '\'' if style != SyntaxStyle::Rust || rust_char_literal(remaining) => Some("'"),
+                '`' if style == SyntaxStyle::Templates => Some("`"),
+                _ => None,
+            };
+            if let Some(tail) = quote.and_then(|delimiter| after_quoted(remaining, delimiter)) {
+                remaining = tail;
+            }
+        }
     }
+}
+
+fn strip_directive<'a>(line: &'a str, marker: &str) -> Option<&'a str> {
+    line.strip_prefix(marker)
+        .filter(|tail| tail.is_empty() || tail.starts_with(char::is_whitespace))
+}
+
+fn triple_quote(line: &str) -> Option<(&'static str, &str)> {
+    ["\"\"\"", "'''"]
+        .into_iter()
+        .find_map(|delimiter| line.strip_prefix(delimiter).map(|tail| (delimiter, tail)))
+}
+
+fn python_docstring(line: &str) -> Option<(&'static str, &str)> {
+    let quote = line.find(['"', '\''])?;
+    let prefix = &line[..quote];
+    if ["", "r", "u", "b", "f", "br", "rb", "fr", "rf"]
+        .iter()
+        .any(|candidate| prefix.eq_ignore_ascii_case(candidate))
+    {
+        triple_quote(&line[quote..])
+    } else {
+        None
+    }
+}
+
+fn after_quoted<'a>(text: &'a str, delimiter: &str) -> Option<&'a str> {
+    let mut escaped = false;
+    for (index, ch) in text.char_indices() {
+        if !escaped && let Some(tail) = text[index..].strip_prefix(delimiter) {
+            return Some(tail);
+        }
+        escaped = ch == '\\' && !escaped;
+    }
+    None
+}
+
+fn rust_char_literal(after_quote: &str) -> bool {
+    after_quote
+        .strip_prefix('\\')
+        .unwrap_or(after_quote)
+        .chars()
+        .nth(1)
+        == Some('\'')
 }
 
 #[cfg(test)]
@@ -250,7 +372,7 @@ mod tests {
     #[test]
     fn classifies_blank_comment_and_code_lines() {
         let content = "// header comment\nfn main() {\n\n    code();\n}\n";
-        let counts = count_file_lines(content, &Config::default());
+        let counts = count_file_lines(content, "rs", &Config::default());
         assert_eq!(counts.total, 5);
         assert_eq!(counts.comments, 1);
         assert_eq!(counts.blank, 1);
@@ -260,9 +382,156 @@ mod tests {
     #[test]
     fn block_comments_span_multiple_lines() {
         let content = "/*\nstill a comment\n*/\ncode();\n";
-        let counts = count_file_lines(content, &Config::default());
+        let counts = count_file_lines(content, "rs", &Config::default());
         assert_eq!(counts.comments, 3);
         assert_eq!(counts.code, 1);
+    }
+
+    fn assert_line_counts(extension: &str, content: &str, comments: usize, code: usize) {
+        let counts = count_file_lines(content, extension, &Config::default());
+        assert_eq!(
+            (counts.comments, counts.code),
+            (comments, code),
+            "{extension}: {content:?}"
+        );
+    }
+
+    #[test]
+    fn comment_markers_follow_the_file_extension() {
+        for (ext, content, comments, code) in [
+            (
+                "C",
+                "#include <stdio.h>\n#define X 1\n--n;\n// comment",
+                1,
+                3,
+            ),
+            ("js", "--n;\n// comment", 1, 1),
+            ("md", "# heading\n---\n<!-- comment -->", 1, 2),
+            ("py", "// 2\n# comment", 1, 1),
+            ("css", "// code\n/* comment */", 1, 1),
+            ("scss", "// comment\n/* comment */", 2, 0),
+            ("less", "// comment\n/* comment */", 2, 0),
+            ("php", "// comment\n# comment\n/* comment */", 3, 0),
+            ("ps1", "<#\ncomment\n#> # another comment\ncode", 3, 1),
+            ("sql", "-- comment\n/* comment */ SELECT 1;", 1, 1),
+            ("hs", "{-\ncomment\n-}\n-- comment", 4, 0),
+            (
+                "rb",
+                "code =begin\n=begin\ncomment =end\n=end\n# comment",
+                4,
+                1,
+            ),
+        ] {
+            assert_line_counts(ext, content, comments, code);
+        }
+    }
+
+    #[test]
+    fn languages_without_comment_syntax_count_markers_as_code() {
+        for ext in ["json", "xyz", "Rust", ""] {
+            assert_line_counts(ext, "# x\n// x\n/* x */\n<!-- x -->", 0, 4);
+        }
+    }
+
+    #[test]
+    fn classifies_mixed_code_and_block_comments() {
+        assert_line_counts(
+            "c",
+            "f(); /*\ninside\n*/ /* second */ // tail\n/* comment */ g();\nh();",
+            2,
+            3,
+        );
+        assert_line_counts("c", "/*\n*/ f(); /*\ninside\n*/", 3, 1);
+    }
+
+    #[test]
+    fn markup_and_lua_blocks_span_multiple_lines() {
+        for ext in ["html", "xml", "svg", "vue", "svelte", "md"] {
+            assert_line_counts(ext, "<!--\ninside\n-->\ntext", 3, 1);
+        }
+        for ext in ["vue", "svelte"] {
+            assert_line_counts(ext, "// comment\n/* comment */", 2, 0);
+        }
+        assert_line_counts("lua", "--[[\ninside\n]] -- tail\nprint('code')", 3, 1);
+    }
+
+    #[test]
+    fn ignores_comment_markers_in_quoted_strings() {
+        assert_line_counts(
+            "rs",
+            "let s = \"/* not a comment\";\nfn main() {}\n// comment",
+            1,
+            2,
+        );
+        assert_line_counts(
+            "js",
+            "const a = '/*';\nconst b = `/* //`;\nconst c = \"escaped \\\" /*\";\n// comment",
+            1,
+            3,
+        );
+        assert_line_counts("js", "const s = '*/'; /*\ninside\n*/", 2, 1);
+    }
+
+    #[test]
+    fn rust_attributes_and_lifetimes_are_code() {
+        assert_line_counts(
+            "rs",
+            "#[derive(Debug)]\nfn id<'a>(s: &'a str) -> &'a str { s } /*\ninside\n*/",
+            2,
+            2,
+        );
+        assert_line_counts("rs", "fn demo<'a>() { let c = '\"'; /*\ninside\n*/", 2, 1);
+    }
+
+    #[test]
+    fn first_line_script_shebang_counts_as_code() {
+        for ext in ["sh", "bash", "zsh", "fish", "py", "rb"] {
+            assert_line_counts(
+                ext,
+                "#!/bin/interpreter\n#! still a comment\n# comment",
+                2,
+                1,
+            );
+        }
+        assert_line_counts("js", "#!/some/*/node\nlet x = 1;\n// comment", 1, 2);
+    }
+
+    #[test]
+    fn python_docstrings_can_be_single_line_or_multiline() {
+        assert_line_counts(
+            "py",
+            "\"\"\"single\"\"\"\nR'''start\ninside\n''' # tail\nvalue = 1",
+            4,
+            1,
+        );
+        assert_line_counts(
+            "py",
+            "    f\"\"\"escaped \\\"\"\"\ninside\n\"\"\"\nvalue = 1",
+            3,
+            1,
+        );
+    }
+
+    #[test]
+    fn python_triple_quotes_in_expressions_count_as_code() {
+        assert_line_counts("py", "s = \"\"\"\n# string text\n\"\"\"\n# comment", 1, 3);
+        assert_line_counts(
+            "py",
+            "s = (\n    \"\"\"\n# string text\n\"\"\"\n)\n# comment",
+            1,
+            5,
+        );
+        assert_line_counts("py", "s = \\\n    \"\"\"text\"\"\"\n# comment", 1, 2);
+    }
+
+    #[test]
+    fn disabling_comment_counting_reclassifies_block_comments_as_code() {
+        let config = Config {
+            count_comments: false,
+            ..Config::default()
+        };
+        let counts = count_file_lines("f(); /*\ninside\n*/\n\nf();", "c", &config);
+        assert_eq!((counts.blank, counts.comments, counts.code), (1, 0, 4));
     }
 
     #[test]
@@ -272,7 +541,7 @@ mod tests {
             ..Config::default()
         };
         let content = "// not counted as a comment\ncode();\n";
-        let counts = count_file_lines(content, &config);
+        let counts = count_file_lines(content, "rs", &config);
         assert_eq!(counts.comments, 0);
         assert_eq!(counts.code, 2);
     }
@@ -284,7 +553,7 @@ mod tests {
             ..Config::default()
         };
         let content = "code();\n\n\ncode();\n";
-        let counts = count_file_lines(content, &config);
+        let counts = count_file_lines(content, "rs", &config);
         assert_eq!(counts.blank, 0);
         assert_eq!(counts.code, 4);
     }

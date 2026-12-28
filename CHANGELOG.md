@@ -7,6 +7,13 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Fixed
+
+- Comment markers depend on the language. C `#include` and `#define`, Rust attributes, Markdown headings and C-style lines starting with `--` were counted as comments.
+- A block comment that starts after code on a line is tracked, and multi-line HTML, XML and Lua block comments are counted in full.
+- Comment markers inside strings no longer open or close a comment.
+- Python docstrings count as comments, and `.mts`, `.cts`, `.fish`, PowerShell and `.svg` files are recognised.
+
 ## [1.0.0] - 2026-07-24
 
 ### Added
