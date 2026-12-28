@@ -7,6 +7,8 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-28
+
 ### Added
 
 - JSON output has `blank_lines` and `comment_lines` for each language.
@@ -40,5 +42,6 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - CI on Linux, macOS and Windows with clippy and rustfmt, and release binaries for six targets.
 - README with install, usage and options.
 
-[Unreleased]: https://github.com/DevBytAmir/codeln/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/DevBytAmir/codeln/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/DevBytAmir/codeln/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/DevBytAmir/codeln/releases/tag/v1.0.0
