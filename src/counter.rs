@@ -43,6 +43,10 @@ pub struct LanguageStats {
     pub files: usize,
     pub lines: usize,
     pub code_lines: usize,
+    #[serde(default)]
+    pub blank_lines: usize,
+    #[serde(default)]
+    pub comment_lines: usize,
     /// This language's share of `CountResults::code_lines`, 0-100.
     pub percentage: f64,
 }
@@ -129,6 +133,8 @@ pub fn count_lines(root: &Path, filter: &FileFilter, config: &Config) -> Result<
             stats.files += 1;
             stats.lines += counts.total;
             stats.code_lines += counts.code;
+            stats.blank_lines += counts.blank;
+            stats.comment_lines += counts.comments;
 
             if config.show_details {
                 results
@@ -589,6 +595,26 @@ mod tests {
         // extensionless files, so they sum to ~100%.
         let total_pct: f64 = results.language_stats.values().map(|s| s.percentage).sum();
         assert!((total_pct - 100.0).abs() < 0.01, "got {total_pct}");
+    }
+
+    #[test]
+    fn per_language_blank_and_comment_counts_are_aggregated_in_json() {
+        let results = in_temp_dir("language_counts", |dir| {
+            fs::write(dir.join("a.rs"), "// comment\n\nfn main() {}\n").unwrap();
+            fs::write(dir.join("b.RS"), "/*\ninside\n*/\n\n\n").unwrap();
+            fs::write(dir.join("data.json"), "{}\n\n").unwrap();
+        });
+
+        let json = serde_json::to_value(&results).unwrap();
+        let rust = &json["language_stats"]["Rust"];
+        assert_eq!(rust["files"], 2);
+        assert_eq!(rust["lines"], 8);
+        assert_eq!(rust["code_lines"], 1);
+        assert_eq!(rust["blank_lines"], 3);
+        assert_eq!(rust["comment_lines"], 4);
+        let json_stats = &json["language_stats"]["JSON"];
+        assert_eq!(json_stats["blank_lines"], 1);
+        assert_eq!(json_stats["comment_lines"], 0);
     }
 
     #[test]

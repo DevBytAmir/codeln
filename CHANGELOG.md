@@ -7,6 +7,10 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Added
+
+- JSON output has `blank_lines` and `comment_lines` for each language.
+
 ### Fixed
 
 - Comment markers depend on the language. C `#include` and `#define`, Rust attributes, Markdown headings and C-style lines starting with `--` were counted as comments.
