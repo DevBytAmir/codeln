@@ -14,6 +14,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 ### Changed
 
 - Plainer wording in `--help`, the `--init` template and the crate description, and the name is written codeln everywhere.
+- README rewritten, with a demo recording, screenshots, how lines are counted and the folders skipped by default.
 
 ### Fixed
 
